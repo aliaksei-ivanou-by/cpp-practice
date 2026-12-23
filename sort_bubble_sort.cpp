@@ -1,6 +1,6 @@
 void bubblesort(int *a, int n)
 {
-    bool sorted = true;
+    bool sorted = false;
     while (!sorted)
     {
         sorted = true;
@@ -10,6 +10,7 @@ void bubblesort(int *a, int n)
             {
                 int tmp = a[i];
                 a[i] = a[i + 1];
+                a[i + 1] = tmp;
                 sorted = false;
             }
         }
