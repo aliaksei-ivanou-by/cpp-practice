@@ -78,29 +78,27 @@ public:
     }
 };
 
-int main(int argc, const char* argv[]) {
-    Person* person1 = new Person("John", 40);
-    Person* person2 = new Person("Joan", 80);
-    Person* person3 = new Person("Brenda", 25);
+int main() {
+    Person person1("John", 40);
+    Person person2("Joan", 80);
+    Person person3("Brenda", 25);
 
-    GreetingCardGenerator* generator = new GreetingCardGenerator;
-    generator->addPerson(person1);
-    generator->addPerson(person2);
-    generator->addPerson(person3);
+    BirthdayCardTemplate birthday("Bob");
+    NewYearsCardTemplate newYear("Penelope");
+    GreetingCardGenerator generator;
+    generator.addPerson(&person1);
+    generator.addPerson(&person2);
+    generator.addPerson(&person3);
 
-    generator->setTemplate(new BirthdayCardTemplate("Bob"));
-    for (auto card : generator->createGreetingCards()) {
+    generator.setTemplate(&birthday);
+    for (auto card : generator.createGreetingCards()) {
         std::cout << card << "\n";
     }
 
-    generator->setTemplate(new NewYearsCardTemplate("Penelope"));
-    for (auto card : generator->createGreetingCards()) {
+    generator.setTemplate(&newYear);
+    for (auto card : generator.createGreetingCards()) {
         std::cout << card << "\n";
     }
-
-    delete person1;
-    delete person2;
-    delete person3;
 
     return 0;
 }

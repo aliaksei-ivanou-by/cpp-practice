@@ -76,26 +76,23 @@ public:
     }
 };
 
-int main(int argc, const char* argv[]) {
-    Person* person1 = new Person("John", 40);
-    Person* person2 = new Person("Joan", 80);
-    Person* person3 = new Person("Brenda", 25);
+int main() {
+    Person person1("John", 40);
+    Person person2("Joan", 80);
+    Person person3("Brenda", 25);
 
-    GreetingCardGenerator* generator = new GreetingCardGenerator;
-    generator->addPerson(person1);
-    generator->addPerson(person2);
-    generator->addPerson(person3);
+    BirthdayCardTemplate birthday("Bob");
+    NewYearsCardTemplate newYear("Penelope");
+    GreetingCardGenerator generator;
+    generator.addPerson(&person1);
+    generator.addPerson(&person2);
+    generator.addPerson(&person3);
 
-    generator->setTemplate(new BirthdayCardTemplate("Bob"));
-    generator->sendGreetingCards();
+    generator.setTemplate(&birthday);
+    generator.sendGreetingCards();
 
-    generator->setTemplate(new NewYearsCardTemplate("Penelope"));
-    generator->sendGreetingCards();
-
-    delete person1;
-    delete person2;
-    delete person3;
+    generator.setTemplate(&newYear);
+    generator.sendGreetingCards();
 
     return 0;
 }
-

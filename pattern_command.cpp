@@ -44,12 +44,11 @@ public:
 };
 
 class Button {
-    Command* command;
+    Command& command;
 public:
-    Button(Command* command) : command(command) {}
-    ~Button() { delete command; };
+    explicit Button(Command& command) : command(command) {}
     virtual void click() {
-        command->execute();
+        command.execute();
     };
 };
 
@@ -61,22 +60,23 @@ std::string vectorToString(std::vector<std::string> v) {
     return result;
 }
 
-int main(int argc, const char* argv[]) {
-    Canvas* canvas = new Canvas;
+int main() {
+    Canvas canvas;
+    AddShapeCommand triangle("triangle", &canvas);
+    AddShapeCommand square("square", &canvas);
+    ClearCommand clear(&canvas);
+    Button addTriangleButton(triangle);
+    Button addSquareButton(square);
+    Button clearButton(clear);
 
-    Button* addTriangleButton = new Button(new AddShapeCommand("triangle", canvas));
-    Button* addSquareButton = new Button(new AddShapeCommand("square", canvas));
-    Button* clearButton = new Button(new ClearCommand(canvas));
+    addTriangleButton.click();
+    std::cout << "Current canvas state: " << vectorToString(canvas.getShapes()) << "\n";
+    addSquareButton.click();
+    addSquareButton.click();
+    addTriangleButton.click();
+    std::cout << "Current canvas state: " << vectorToString(canvas.getShapes()) << "\n";
+    clearButton.click();
+    std::cout << "Current canvas state: " << vectorToString(canvas.getShapes()) << "\n";
 
-    addTriangleButton->click();
-    std::cout << "Current canvas state: " << vectorToString(canvas->getShapes()) << "\n";
-    addSquareButton->click();
-    addSquareButton->click();
-    addTriangleButton->click();
-    std::cout << "Current canvas state: " << vectorToString(canvas->getShapes()) << "\n";
-    clearButton->click();
-    std::cout << "Current canvas state: " << vectorToString(canvas->getShapes()) << "\n";
-
-    delete canvas;
     return 0;
 }

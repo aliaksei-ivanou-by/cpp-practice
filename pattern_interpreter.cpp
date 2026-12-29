@@ -41,22 +41,17 @@ public:
     }
 };
 
-int main(int argc, const char* argv[]) {
-    NumberExpression* five = new NumberExpression("5");
-    NumberExpression* seven = new NumberExpression("7");
-    OperationExpression* fivePlusSeven = new OperationExpression("plus", five, seven);
+int main() {
+    NumberExpression five("5");
+    NumberExpression seven("7");
+    OperationExpression fivePlusSeven("plus", &five, &seven);
 
-    NumberExpression* thirteen = new NumberExpression("13");
-    OperationExpression* complexOp = new OperationExpression("minus", thirteen, fivePlusSeven);
+    NumberExpression thirteen("13");
+    OperationExpression complexOp("minus", &thirteen, &fivePlusSeven);
 
-    std::cout << "Five plus seven is: " << fivePlusSeven->evaluate() << "\n";
+    std::cout << "Five plus seven is: " << fivePlusSeven.evaluate() << "\n";
 
-    std::cout << "13 - (5 + 7) = " << complexOp->evaluate() << "\n";
-
-    delete five;
-    delete seven;
-    delete fivePlusSeven;
+    std::cout << "13 - (5 + 7) = " << complexOp.evaluate() << "\n";
 
     return 0;
 }
-
