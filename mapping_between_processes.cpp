@@ -5,58 +5,70 @@
 #include <sys/mman.h>
 #include <semaphore.h>
 #include <unistd.h>
-#include <cstring>
+#include <cerrno>
 #endif
 
+#include <cstring>
 #include <iostream>
 
-const wchar_t* shmName = L"Local\MySharedMemory";
-const wchar_t* dataWrittenEventName = L"Local\DataWrittenEvent";
-const wchar_t* dataReadEventName = L"Local\DataReadEvent";
+#ifdef _WIN32
+const wchar_t* shmName = L"Local\\MySharedMemory";
+const wchar_t* dataWrittenEventName = L"Local\\DataWrittenEvent";
+const wchar_t* dataReadEventName = L"Local\\DataReadEvent";
+#else
+constexpr auto shmName = "/cpp_practice_memory";
+constexpr auto dataWrittenEventName = "/cpp_practice_written";
+constexpr auto dataReadEventName = "/cpp_practice_read";
+#endif
 const int BUF_SIZE = 512;
 
 class SharedMemoryManager {
 public:
-    SharedMemoryManager(bool isWriter) : isWriter(isWriter) {
+    SharedMemoryManager() = default;
+    SharedMemoryManager(const SharedMemoryManager&) = delete;
+    SharedMemoryManager& operator=(const SharedMemoryManager&) = delete;
+
+    bool open() {
 #ifdef _WIN32
-        if (isWriter) {
-            hMapFile = CreateFileMapping(INVALID_HANDLE_VALUE, NULL, PAGE_READWRITE, 0, BUF_SIZE, shmName);
-        }
-        else {
-            hMapFile = OpenFileMapping(FILE_MAP_ALL_ACCESS, FALSE, shmName);
-        }
-        if (!hMapFile) {
-            std::cerr << "File mapping error: " << GetLastError() << std::endl;
-            return;
-        }
+        hMapFile = CreateFileMappingW(INVALID_HANDLE_VALUE, nullptr, PAGE_READWRITE, 0, BUF_SIZE, shmName);
+        if (!hMapFile) return false;
+        isWriter = GetLastError() != ERROR_ALREADY_EXISTS;
         pBuf = static_cast<char*>(MapViewOfFile(hMapFile, FILE_MAP_ALL_ACCESS, 0, 0, BUF_SIZE));
-        hDataWritten = CreateEventW(NULL, FALSE, FALSE, dataWrittenEventName);
-        hDataRead = CreateEventW(NULL, FALSE, FALSE, dataReadEventName);
+        hDataWritten = CreateEventW(nullptr, FALSE, FALSE, dataWrittenEventName);
+        hDataRead = CreateEventW(nullptr, FALSE, FALSE, dataReadEventName);
+        return pBuf && hDataWritten && hDataRead;
 #else
+        shmFd = shm_open(shmName, O_CREAT | O_EXCL | O_RDWR, 0600);
+        isWriter = shmFd != -1;
         if (isWriter) {
-            shmFd = shm_open(shmName, O_CREAT | O_RDWR, 0666);
-            ftruncate(shmFd, BUF_SIZE);
+            if (ftruncate(shmFd, BUF_SIZE) == -1) return false;
+        } else {
+            if (errno != EEXIST) return false;
+            shmFd = shm_open(shmName, O_RDWR, 0600);
+            if (shmFd == -1) return false;
         }
-        else {
-            shmFd = shm_open(shmName, O_RDWR, 0666);
-        }
-        pBuf = static_cast<char*>(mmap(0, BUF_SIZE, PROT_READ | PROT_WRITE, MAP_SHARED, shmFd, 0));
-        hDataWritten = sem_open(dataWrittenEventName, O_CREAT, 0666, 0);
-        hDataRead = sem_open(dataReadEventName, O_CREAT, 0666, 0);
+        void* mapping = mmap(nullptr, BUF_SIZE, PROT_READ | PROT_WRITE, MAP_SHARED, shmFd, 0);
+        if (mapping == MAP_FAILED) return false;
+        pBuf = static_cast<char*>(mapping);
+        hDataWritten = sem_open(dataWrittenEventName, O_CREAT, 0600, 0);
+        hDataRead = sem_open(dataReadEventName, O_CREAT, 0600, 0);
+        return hDataWritten != SEM_FAILED && hDataRead != SEM_FAILED;
 #endif
     }
 
+    bool writer() const { return isWriter; }
+
     ~SharedMemoryManager() {
 #ifdef _WIN32
-        UnmapViewOfFile(pBuf);
-        CloseHandle(hMapFile);
-        CloseHandle(hDataWritten);
-        CloseHandle(hDataRead);
+        if (pBuf) UnmapViewOfFile(pBuf);
+        if (hMapFile) CloseHandle(hMapFile);
+        if (hDataWritten) CloseHandle(hDataWritten);
+        if (hDataRead) CloseHandle(hDataRead);
 #else
-        munmap(pBuf, BUF_SIZE);
-        close(shmFd);
-        sem_close(hDataWritten);
-        sem_close(hDataRead);
+        if (pBuf) munmap(pBuf, BUF_SIZE);
+        if (shmFd != -1) close(shmFd);
+        if (hDataWritten != SEM_FAILED) sem_close(hDataWritten);
+        if (hDataRead != SEM_FAILED) sem_close(hDataRead);
         if (isWriter) {
             shm_unlink(shmName);
             sem_unlink(dataWrittenEventName);
@@ -95,25 +107,26 @@ public:
     }
 
 private:
-    bool isWriter;
+    bool isWriter = false;
 #ifdef _WIN32
-    HANDLE hMapFile, hDataWritten, hDataRead;
+    HANDLE hMapFile = nullptr, hDataWritten = nullptr, hDataRead = nullptr;
 #else
-    int shmFd;
-    sem_t* hDataWritten, * hDataRead;
+    int shmFd = -1;
+    sem_t* hDataWritten = SEM_FAILED;
+    sem_t* hDataRead = SEM_FAILED;
 #endif
-    char* pBuf;
+    char* pBuf = nullptr;
 };
 
 int main() {
-#ifdef _WIN32
-    bool isFirstProcess = (OpenFileMapping(FILE_MAP_ALL_ACCESS, FALSE, shmName) == NULL);
-#else
-    bool isFirstProcess = (shm_open(shmName, O_RDWR, 0666) == -1);
-#endif
-
-    SharedMemoryManager shmManager(isFirstProcess);
+    SharedMemoryManager shmManager;
+    if (!shmManager.open()) {
+        std::cerr << "Failed to initialise shared memory.\n";
+        return 1;
+    }
+    const bool isFirstProcess = shmManager.writer();
     if (isFirstProcess) {
+        std::cout << "Waiting for a second process..." << std::endl;
         shmManager.Write("Hello from shared memory!");
     }
     else {

@@ -1,3 +1,5 @@
+#include <cstdio>
+#include <random>
 #include <thread>
 #include <chrono>
 #include <mutex>
@@ -35,8 +37,9 @@ Semaphore sem(4);
 void worker(int id) {
     sem.acquire();
     printf("Thread %d\n", id);
-    srand(id); // sem for "random" amount between 1-3 seconds
-    std::this_thread::sleep_for(std::chrono::milliseconds(rand() % 2000 + 1000));
+    std::minstd_rand engine(id + 1);
+    std::uniform_int_distribution<int> delay(1000, 2999);
+    std::this_thread::sleep_for(std::chrono::milliseconds(delay(engine)));
     printf("Thread %d done\n", id);
     sem.release();
 }

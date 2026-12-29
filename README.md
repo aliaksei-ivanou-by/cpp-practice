@@ -12,17 +12,59 @@ Standalone C++ examples covering concurrency, parallel algorithms, sorting and d
 | Design patterns | `pattern_*.cpp` |
 | Sorting | `sort_*.cpp` |
 
-## Building examples
+## Build and test
 
-Build one program at a time. Some files are helper implementations without an entry point and need a separate driver. The repository has no combined build target.
+Use CMake 3.20 or newer and a C++20 compiler and standard library.
+Each standalone program has its own executable. The six sorting functions
+link into one test executable.
 
-The barrier, latch and semaphore examples require C++20. For example, with a GCC toolchain that provides the required standard-library facilities:
+### Ubuntu
 
 ```sh
-g++ -std=c++20 -pthread Barriers.cpp -o barriers
-./barriers
+sudo apt install build-essential cmake libboost-dev libcurl4-openssl-dev
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build --parallel 2
+ctest --test-dir build --output-on-failure
 ```
 
-`Thread Pool.cpp` uses Boost.Asio; `Download images.cpp` uses libcurl. These examples need the corresponding development packages and compiler/linker settings. Shared-memory code contains platform-specific branches and must be checked for the target operating system.
+To build and run just the barrier example after configuration:
 
-These are practice examples, including deliberate race-condition demonstrations. Successful compilation of one file does not establish correctness or portability of the rest.
+```sh
+cmake --build build --target barriers
+./build/barriers
+```
+
+### Windows (Visual Studio)
+
+With the Desktop development with C++ workload installed, run in PowerShell:
+
+```powershell
+cmake -S . -B build -DBUILD_THREAD_POOL=OFF -DBUILD_DOWNLOADER=OFF
+cmake --build build --config Release --parallel 2
+ctest --test-dir build -C Release --output-on-failure
+.\build\Release\barriers.exe
+```
+
+The two switches work on either platform. They skip the Boost.Asio thread
+pool and the libcurl downloader respectively. Both are enabled by default.
+
+## What the tests check
+
+- Six sorting algorithms match `std::sort` on 136 inputs each, including
+  empty ranges, duplicates, integer limits and seeded random data.
+- The barrier and latch examples each finish with 512 bags. Five additions
+  of three to the initial one must finish before five doublings.
+- With Boost enabled, the thread pool must print each task ID from 0 to 99
+  exactly once. Worker order can vary.
+
+GitHub Actions builds the full set on Ubuntu and the dependency-free
+subset on Windows. The tests run offline.
+
+## Running other examples
+
+- Start `shared_memory` in one terminal. When it prints the waiting message,
+  start a second copy in another terminal. Both exit after one exchange.
+- `race_condition` deliberately demonstrates unsynchronised access.
+- `download_images` sends requests to a third-party HTTP server.
+  Its availability is outside this project’s control.
+- Review input sizes before running the benchmarks. Some allocate large arrays.

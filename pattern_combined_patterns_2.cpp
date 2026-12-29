@@ -1,3 +1,4 @@
+#include <string>
 //
 //  main.cpp
 //  combined-patterns-2 / apply the command pattern

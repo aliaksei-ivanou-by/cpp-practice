@@ -2,10 +2,14 @@
  * Chopping vegetables with a thread pool
  */
 #include <thread>
-#include <boost/asio.hpp>
+#include <iostream>
+#include <syncstream>
+#include <boost/asio/post.hpp>
+#include <boost/asio/thread_pool.hpp>
 
 void vegetable_chopper(int vegetable_id) {
-    printf("Thread %d chopped vegetable %d.\n", std::this_thread::get_id(), vegetable_id);
+    std::osyncstream(std::cout) << "Thread " << std::this_thread::get_id()
+                               << " chopped vegetable " << vegetable_id << ".\n";
 }
 
 int main() {

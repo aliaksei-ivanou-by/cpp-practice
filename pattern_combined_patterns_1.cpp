@@ -1,3 +1,4 @@
+#include <string>
 //
 //  main.cpp
 //  combined-patterns-1 / create a group-chat program

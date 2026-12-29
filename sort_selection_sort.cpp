@@ -1,3 +1,6 @@
+#include <utility>
+#include <vector>
+
 void selectionSort(std::vector<int>& arr)
 {
     int n = arr.size();
