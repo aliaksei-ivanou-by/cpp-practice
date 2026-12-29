@@ -21,6 +21,7 @@ void sequential_merge_sort(int* array, unsigned int left, unsigned int right) {
 
 /* parallel implementation of merge sort */
 void parallel_merge_sort(int* array, unsigned int left, unsigned int right, unsigned int depth = 0) {
+    if (left >= right) return;
     if (depth >= std::log(std::thread::hardware_concurrency())) {
         sequential_merge_sort(array, left, right);
     }
@@ -115,12 +116,14 @@ int main() {
     }
     parallel_time /= NUM_EVAL_RUNS;
 
-    // verify sequential and parallel results are same
+    std::sort(original_array, original_array + N);
     for (int i = 0; i < N; i++) {
-        if (sequential_result[i] != parallel_result[i]) {
+        if (sequential_result[i] != original_array[i] || parallel_result[i] != original_array[i]) {
             printf("ERROR: Result mismatch at index %d!\n", i);
+            return 1;
         }
     }
+    printf("Verified %d sorted elements.\n", N);
     printf("Average Sequential Time: %.2f ms\n", sequential_time.count() * 1000);
     printf("  Average Parallel Time: %.2f ms\n", parallel_time.count() * 1000);
     printf("Speedup: %.2f\n", sequential_time / parallel_time);

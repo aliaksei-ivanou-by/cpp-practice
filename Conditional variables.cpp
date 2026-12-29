@@ -1,3 +1,4 @@
+#include <cstdio>
 #include <thread>
 #include <mutex>
 #include <condition_variable>
@@ -8,19 +9,20 @@ std::condition_variable cond;
 
 void person(int id) {
     int put_back = 0;
-    while (items > 0) {
+    int taken = 0;
+    while (true) {
         std::unique_lock<std::mutex> lock(mutex); // pick up the mutex
         while ((id != items % 5) && (items > 0)) { // is it your turn to take item?
             put_back++; // it's not your turn; put back...
             cond.wait(lock); // ...and wait...
         }
-        if (items > 0) {
-            items--; // it's your turn; take some items!
-            lock.unlock(); // put back
-            cond.notify_all(); // notify another thread to take their turn
-        }
+        if (items == 0) break;
+        --items;
+        ++taken;
+        lock.unlock();
+        cond.notify_all();
     }
-    printf("Person %d put back %u times.\n", id, put_back);
+    printf("Person %d took %d items and waited %d times.\n", id, taken, put_back);
 }
 
 int main() {

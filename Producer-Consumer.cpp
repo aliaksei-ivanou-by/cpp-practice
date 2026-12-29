@@ -1,4 +1,5 @@
 #include <thread>
+#include <functional>
 #include <queue>
 #include <mutex>
 #include <condition_variable>
@@ -24,8 +25,6 @@ public:
         queue.pop();
         return val;
     }
-    friend void producer();
-    friend void consumer();
 private:
     std::queue<int> queue;
     std::mutex mutex;
@@ -44,9 +43,8 @@ void producer()
     printf("Producer done.\n");
 }
 
-void consumer()
+void consumer(int& total)
 {
-    int temp = 0; // Initialize temp to 0
     while (true)
     {
         int val = line.take();
@@ -57,18 +55,20 @@ void consumer()
             return;
         }
         else {
-            temp += val;
+            total += val;
         }
     }
 }
 
 int main()
 {
+    int first = 0, second = 0;
     std::thread thread_first(producer);
-    std::thread thread_second(consumer);
-    std::thread thread_third(consumer);
+    std::thread thread_second(consumer, std::ref(first));
+    std::thread thread_third(consumer, std::ref(second));
 
     thread_first.join();
     thread_second.join();
     thread_third.join();
+    printf("Consumed sum: %d\n", first + second);
 }

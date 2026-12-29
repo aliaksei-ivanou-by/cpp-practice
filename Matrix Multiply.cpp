@@ -1,4 +1,6 @@
-﻿#include <iostream>
+﻿#include <algorithm>
+#include <string_view>
+#include <iostream>
 #include <thread>
 #include <cmath>
 #include <chrono>
@@ -35,7 +37,7 @@ void parallel_worker(long** A, size_t num_rows_a, size_t num_cols_a,
 void parallel_matrix_multiply(long** A, size_t num_rows_a, size_t num_cols_a,
     long** B, size_t num_rows_b, size_t num_cols_b,
     long** C) {
-    size_t num_workers = std::thread::hardware_concurrency();
+    size_t num_workers = std::min<size_t>(num_rows_a, std::max(1u, std::thread::hardware_concurrency()));
     size_t chunk_size = std::ceil((float)num_rows_a / num_workers);
 
     std::thread* workers = new std::thread[num_workers];
@@ -52,12 +54,13 @@ void parallel_matrix_multiply(long** A, size_t num_rows_a, size_t num_cols_a,
     delete[] workers;
 }
 
-int main() {
+int main(int argc, char** argv) {
+    const bool small = argc == 2 && std::string_view(argv[1]) == "--small";
     const int NUM_EVAL_RUNS = 3;
-    const size_t NUM_ROWS_A = 1000;
-    const size_t NUM_COLS_A = 1000;
+    const size_t NUM_ROWS_A = small ? 17 : 1000;
+    const size_t NUM_COLS_A = small ? 13 : 1000;
     const size_t NUM_ROWS_B = NUM_COLS_A;
-    const size_t NUM_COLS_B = 1000;
+    const size_t NUM_COLS_B = small ? 11 : 1000;
 
     // intialize A with values in range 1 to 100    
     long** A = (long**)malloc(NUM_ROWS_A * sizeof(long*));
@@ -70,7 +73,7 @@ int main() {
             exit(2);
         }
         for (size_t j = 0; j < NUM_COLS_A; j++) {
-            A[i][j] = rand() % 100 + 1;
+            A[i][j] = small ? long(i + j + 1) : rand() % 100 + 1;
         }
     }
 
@@ -85,7 +88,7 @@ int main() {
             exit(2);
         }
         for (size_t j = 0; j < NUM_COLS_B; j++) {
-            B[i][j] = rand() % 100 + 1;
+            B[i][j] = small ? long(i == j) : rand() % 100 + 1;
         }
     }
 
@@ -126,11 +129,24 @@ int main() {
     // verify sequential and parallel results
     for (size_t i = 0; i < NUM_ROWS_A; i++) {
         for (size_t j = 0; j < NUM_COLS_B; j++) {
-            if (sequential_result[i][j] != parallel_result[i][j]) {
-                printf("ERROR: Result mismatch at row %ld, col %ld!\n", i, j);
+            if (sequential_result[i][j] != parallel_result[i][j] ||
+                (small && parallel_result[i][j] != A[i][j])) {
+                printf("ERROR: Result mismatch at row %zu, col %zu!\n", i, j);
+                return 1;
             }
         }
     }
+    printf("Verified %zu matrix entries.\n", NUM_ROWS_A * NUM_COLS_B);
+    for (size_t i = 0; i < NUM_ROWS_A; ++i) {
+        free(A[i]);
+        free(sequential_result[i]);
+        free(parallel_result[i]);
+    }
+    for (size_t i = 0; i < NUM_ROWS_B; ++i) free(B[i]);
+    free(A);
+    free(B);
+    free(sequential_result);
+    free(parallel_result);
     printf("Average Sequential Time: %.2f ms\n", sequential_time.count() * 1000);
     printf("  Average Parallel Time: %.2f ms\n", parallel_time.count() * 1000);
     printf("Speedup: %.2f\n", sequential_time / parallel_time);

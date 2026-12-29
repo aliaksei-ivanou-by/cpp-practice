@@ -22,5 +22,5 @@ unsigned long long recursive_sum(unsigned int lo, unsigned int hi, unsigned int 
 
 int main() {
     unsigned long long total = recursive_sum(0, 1000000000);
-    printf("Total: %lld\n", total);
+    printf("Total: %llu\n", total);
 }

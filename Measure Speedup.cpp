@@ -37,7 +37,7 @@ int main() {
     auto sequential_result = sequential_sum(0, SUM_VALUE); // "warm up"
     for (int i = 0; i < NUM_EVAL_RUNS; i++) {
         auto start_time = std::chrono::high_resolution_clock::now();
-        sequential_sum(0, SUM_VALUE);
+        sequential_result = sequential_sum(0, SUM_VALUE);
         sequential_time += std::chrono::high_resolution_clock::now() - start_time;
     }
     sequential_time /= NUM_EVAL_RUNS;
@@ -47,15 +47,17 @@ int main() {
     auto parallel_result = parallel_sum(0, SUM_VALUE); // "warm up"
     for (int i = 0; i < NUM_EVAL_RUNS; i++) {
         auto start_time = std::chrono::high_resolution_clock::now();
-        parallel_sum(0, SUM_VALUE);
+        parallel_result = parallel_sum(0, SUM_VALUE);
         parallel_time += std::chrono::high_resolution_clock::now() - start_time;
     }
     parallel_time /= NUM_EVAL_RUNS;
 
     // display sequential and parallel results for comparison
     if (sequential_result != parallel_result) {
-        printf("ERROR: Result mismatch!\n  Sequential Result = %lld\n  Parallel Result = %lld\n", sequential_result, parallel_result);
+        printf("ERROR: Result mismatch!\n  Sequential Result = %llu\n  Parallel Result = %llu\n", sequential_result, parallel_result);
+        return 1;
     }
+    printf("Total: %llu\n", parallel_result);
     printf("Average Sequential Time: %.1f ms\n", sequential_time.count() * 1000);
     printf("  Average Parallel Time: %.1f ms\n", parallel_time.count() * 1000);
     printf("Speedup: %.2f\n", sequential_time / parallel_time);

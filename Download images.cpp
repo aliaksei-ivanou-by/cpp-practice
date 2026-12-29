@@ -1,5 +1,7 @@
-﻿#include <thread>
-#include <cstring>
+#include <thread>
+#include <memory>
+#include <stdexcept>
+#include <string>
 #include <curl/curl.h>
 #include <future>
 #include <list>
@@ -8,7 +10,7 @@
 
 // declarations for download_image helper function
 size_t download_image(int image_num);
-size_t write_callback(void* contents, size_t size, size_t nmemb, void* userp);
+size_t write_callback(char*, size_t size, size_t nmemb, void*);
 
 // sequential implementation of image downloader
 size_t sequential_image_downloader(int num_images) {
@@ -33,45 +35,45 @@ size_t parallel_image_downloader(int num_images) {
     return total_bytes;
 }
 
-// helper function to download a single image and return size in bytes
-size_t download_image(int image_num) {
-    char url[256];
-    snprintf(url, sizeof(url), "http://699340.youcanlearnit.net/image%03d.jpg", ((image_num % 50) + 1));
+// Set once before launching any workers.
+std::string base_url = "http://699340.youcanlearnit.net";
 
-    CURLcode res;
-    curl_off_t num_bytes = 0;
-    CURL* curl = curl_easy_init();
-    if (curl) {
-        curl_easy_setopt(curl, CURLOPT_URL, url);
-        curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, write_callback);
-        res = curl_easy_perform(curl);
-        if (res != CURLE_OK) {
-            fprintf(stderr, "curl_easy_perform() failed: %s\n", curl_easy_strerror(res));
-        }
-        res = curl_easy_getinfo(curl, CURLINFO_SIZE_DOWNLOAD_T, &num_bytes);
-        if (res != CURLE_OK) {
-            fprintf(stderr, "curl_easy_getinfo() failed: %s\n", curl_easy_strerror(res));
-        }
-        curl_easy_cleanup(curl);
-    }
-    return num_bytes;
+size_t download_image(int image_num) {
+    char suffix[32];
+    snprintf(suffix, sizeof(suffix), "/image%03d.jpg", image_num);
+    const auto url = base_url + suffix;
+    std::unique_ptr<CURL, decltype(&curl_easy_cleanup)> curl(curl_easy_init(), curl_easy_cleanup);
+    if (!curl) throw std::runtime_error("curl_easy_init failed");
+
+    curl_easy_setopt(curl.get(), CURLOPT_URL, url.c_str());
+    curl_easy_setopt(curl.get(), CURLOPT_WRITEFUNCTION, write_callback);
+    curl_easy_setopt(curl.get(), CURLOPT_FAILONERROR, 1L);
+    curl_easy_setopt(curl.get(), CURLOPT_TIMEOUT, 10L);
+    curl_easy_setopt(curl.get(), CURLOPT_NOSIGNAL, 1L);
+    auto result = curl_easy_perform(curl.get());
+    if (result != CURLE_OK) throw std::runtime_error(curl_easy_strerror(result));
+
+    curl_off_t bytes = 0;
+    result = curl_easy_getinfo(curl.get(), CURLINFO_SIZE_DOWNLOAD_T, &bytes);
+    if (result != CURLE_OK) throw std::runtime_error(curl_easy_strerror(result));
+    return static_cast<size_t>(bytes);
 }
 
 // support function for the download_image helper function
-size_t write_callback(void* contents, size_t size, size_t nmemb, void* userp) {
+size_t write_callback(char*, size_t size, size_t nmemb, void*) {
     return size * nmemb;
 }
 
-int main() {
-    const int NUM_EVAL_RUNS = 3;
-    const int NUM_IMAGES = 50;
+int benchmark(bool small_run) {
+    const int NUM_EVAL_RUNS = small_run ? 1 : 3;
+    const int NUM_IMAGES = small_run ? 3 : 50;
 
     printf("Evaluating Sequential Implementation...\n");
     std::chrono::duration<double> sequential_time(0);
     size_t sequential_result = sequential_image_downloader(NUM_IMAGES); // "warm up"
     for (int i = 0; i < NUM_EVAL_RUNS; i++) {
         auto startTime = std::chrono::high_resolution_clock::now();
-        sequential_image_downloader(NUM_IMAGES);
+        sequential_result = sequential_image_downloader(NUM_IMAGES);
         sequential_time += std::chrono::high_resolution_clock::now() - startTime;
     }
     sequential_time /= NUM_EVAL_RUNS;
@@ -81,17 +83,35 @@ int main() {
     size_t parallel_result = parallel_image_downloader(NUM_IMAGES); // "warm up"
     for (int i = 0; i < NUM_EVAL_RUNS; i++) {
         auto startTime = std::chrono::high_resolution_clock::now();
-        parallel_image_downloader(NUM_IMAGES);
+        parallel_result = parallel_image_downloader(NUM_IMAGES);
         parallel_time += std::chrono::high_resolution_clock::now() - startTime;
     }
     parallel_time /= NUM_EVAL_RUNS;
 
     // display sequential and parallel results for comparison
     if (sequential_result != parallel_result) {
-        printf("ERROR: Result mismatch!\n  Sequential Result = %zd\n  Parallel Result = %zd\n", sequential_result, parallel_result);
+        printf("ERROR: Result mismatch!\n  Sequential Result = %zu\n  Parallel Result = %zu\n", sequential_result, parallel_result);
+        return 1;
     }
+    printf("Downloaded %zu bytes per run.\n", parallel_result);
     printf("Average Sequential Time: %.2f ms\n", sequential_time.count() * 1000);
     printf("  Average Parallel Time: %.2f ms\n", parallel_time.count() * 1000);
     printf("Speedup: %.2f\n", sequential_time / parallel_time);
     printf("Efficiency %.2f%%\n", 100 * (sequential_time / parallel_time) / std::thread::hardware_concurrency());
+    return 0;
+}
+
+int main(int argc, char** argv) {
+    const bool small_run = argc == 3 && std::string(argv[1]) == "--small";
+    if (argc != 1 && !small_run) return 2;
+    if (small_run) base_url = argv[2];
+    if (curl_global_init(CURL_GLOBAL_DEFAULT) != CURLE_OK) return 1;
+    int status = 1;
+    try {
+        status = benchmark(small_run);
+    } catch (const std::exception& error) {
+        fprintf(stderr, "Download failed: %s\n", error.what());
+    }
+    curl_global_cleanup();
+    return status;
 }
