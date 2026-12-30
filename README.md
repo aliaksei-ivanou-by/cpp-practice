@@ -2,6 +2,8 @@
 
 Standalone C++ examples covering concurrency, parallel algorithms, sorting and design patterns.
 
+[Security policy](SECURITY.md) · [Report a vulnerability privately](https://github.com/aliaksei-ivanou-by/cpp-practice/security/advisories/new)
+
 ## Contents
 
 | Topic | Files |
@@ -14,7 +16,7 @@ Standalone C++ examples covering concurrency, parallel algorithms, sorting and d
 
 ## Build and test
 
-Use CMake 3.20 or newer, a C++20 compiler and standard library, and Python 3.9+
+Use CMake 3.20 or newer, a C++20 compiler and standard library, libcurl 7.85+ for the downloader, and Python 3.9+
 for the integration tests. Python needs no third-party packages.
 Each standalone program has its own executable. The six sorting functions
 link into one test executable.
@@ -55,7 +57,11 @@ and `-DBUILD_DOWNLOADER=OFF`.
 ## What the tests check
 
 [GitHub Actions](.github/workflows/ci.yml) builds all examples on Ubuntu
-and Windows on pushes and pull requests. CTest runs 33 tests per platform.
+and Windows on pushes to main and on pull requests. CTest runs 33 tests per
+configuration. Windows builds Debug and Release. Linux runs GCC Release and
+Clang Debug with AddressSanitizer and UndefinedBehaviorSanitizer. To enable
+both sanitizers locally, configure a Linux Debug build with
+`-DENABLE_SANITIZERS=ON` in a fresh build directory.
 Each test has a timeout. No external server is required during testing.
 
 - Six sorting algorithms match `std::sort` on 136 inputs each, including
@@ -67,7 +73,7 @@ Each test has a timeout. No external server is required during testing.
 - Parallel sums, merge sort and matrix multiplication are checked against
   known results. The matrix test uses a small rectangular input.
 - Two processes exchange a message through shared memory. A local HTTP
-  server tests download sizes, request counts and handling of HTTP 404.
+  server tests download sizes, request counts and rejection of redirects, HTTP errors and invalid URLs.
 - Design pattern tests check the expected sequence of output messages.
 
 When adding a standalone example, register it with `example()` in
@@ -78,8 +84,11 @@ are registered automatically.
 ## Running other examples
 
 - Start `shared_memory` in one terminal. When it prints the waiting message,
-  start a second copy in another terminal. Both exit after one exchange.
+  start a second copy in another terminal. Both exit after one exchange. Each wait times out after 60 seconds.
 - `race_condition` uses a mutex but leaves the order of additions and doublings open.
-- `download_images` sends requests to a third-party HTTP server.
-  Its availability is outside this project’s control.
+- `download_images` requires an explicit base URL. Use `--small https://host/path`
+  for three images or `--full https://host/path` for fifty. Choose a server you
+  control. The program appends `/image001.jpg`, `/image002.jpg` and so on.
+  Only `--small` permits HTTP on `127.0.0.1` with an explicit port. To run the
+  self-contained local demo, use `ctest --test-dir build -C Release -R download_images -V`.
 - Review input sizes before running the benchmarks. Some allocate large arrays.

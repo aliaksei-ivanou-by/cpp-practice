@@ -43,6 +43,11 @@ def download():
 
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self):
+            if self.path.startswith("/redirect/"):
+                self.send_response(302)
+                self.send_header("Location", paths[0])
+                self.end_headers()
+                return
             if self.path not in paths:
                 self.send_error(404)
                 return
@@ -53,19 +58,31 @@ def download():
             self.end_headers()
             self.wfile.write(body)
 
+    # Keep even a regression to the old external default off the public network.
     env = dict(os.environ, NO_PROXY="127.0.0.1", no_proxy="127.0.0.1")
+    for scheme in ("http_proxy", "https_proxy", "all_proxy"):
+        env[scheme] = env[scheme.upper()] = "http://127.0.0.1:1"
     with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:
         url = f"http://127.0.0.1:{server.server_port}"
         thread = threading.Thread(target=server.serve_forever)
         thread.start()
         try:
+            for args in [[], ["--full", url], ["--small", "http://example.invalid"],
+                         ["--small", "file:///"], ["--small", url + "?query"],
+                         ["--small", "https://user@example.invalid"]]:
+                rejected = subprocess.run([program, *args], env=env, capture_output=True,
+                                          text=True, timeout=5)
+                require(rejected.returncode == 2, rejected)
+            require(not requests, requests)
             output = run("--small", url, env=env)
             require("Downloaded 6 bytes per run." in output, output)
             # One warm-up and one measured run for each implementation.
             require(Counter(requests) == Counter(paths * 4), requests)
-            failed = subprocess.run([program, "--small", url + "/missing"],
-                                    env=env, capture_output=True, text=True, timeout=10)
-            require(failed.returncode == 1 and "Download failed:" in failed.stderr, failed)
+            for suffix in ("/missing", "/redirect"):
+                failed = subprocess.run([program, "--small", url + suffix],
+                                        env=env, capture_output=True, text=True, timeout=10)
+                require(failed.returncode == 1 and "Download failed:" in failed.stderr, failed)
+            require(Counter(requests) == Counter(paths * 4), requests)
         finally:
             server.shutdown()
             thread.join()
