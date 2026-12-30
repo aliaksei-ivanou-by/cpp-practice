@@ -3,12 +3,16 @@
 #else
 #include <fcntl.h>
 #include <sys/mman.h>
+#include <sys/stat.h>
+#include <time.h>
 #include <semaphore.h>
 #include <unistd.h>
 #include <cerrno>
 #endif
 
 #include <cstring>
+#include <array>
+#include <string_view>
 #include <iostream>
 
 #ifdef _WIN32
@@ -46,6 +50,9 @@ public:
             if (errno != EEXIST) return false;
             shmFd = shm_open(shmName, O_RDWR, 0600);
             if (shmFd == -1) return false;
+            struct stat info{};
+            if (fstat(shmFd, &info) != 0 || info.st_uid != geteuid() || info.st_size != BUF_SIZE)
+                return false;
         }
         void* mapping = mmap(nullptr, BUF_SIZE, PROT_READ | PROT_WRITE, MAP_SHARED, shmFd, 0);
         if (mapping == MAP_FAILED) return false;
@@ -77,36 +84,49 @@ public:
 #endif
     }
 
-    void Write(const char* message) {
-        if (!isWriter) return;
+    bool Write(std::string_view message) {
+        if (!isWriter || message.size() >= BUF_SIZE) return false;
+        std::memcpy(pBuf, message.data(), message.size());
+        pBuf[message.size()] = '\0';
 #ifdef _WIN32
-        strcpy_s(pBuf, BUF_SIZE, message);
-        SetEvent(hDataWritten);
-        WaitForSingleObject(hDataRead, INFINITE);
+        return SetEvent(hDataWritten) && wait_for_peer(hDataRead);
 #else
-        strcpy(pBuf, message);
-        sem_post(hDataWritten);
-        sem_wait(hDataRead);
+        return sem_post(hDataWritten) == 0 && wait_for_peer(hDataRead);
 #endif
     }
 
-    void Read() {
-        if (isWriter) return;
+    bool Read() {
+        if (isWriter || !wait_for_peer(hDataWritten)) return false;
+        std::array<char, BUF_SIZE> message{};
+        std::memcpy(message.data(), pBuf, message.size());
+        std::memset(pBuf, 0, BUF_SIZE);
 #ifdef _WIN32
-        WaitForSingleObject(hDataWritten, INFINITE);
+        if (!SetEvent(hDataRead)) return false;
 #else
-        sem_wait(hDataWritten);
+        if (sem_post(hDataRead) != 0) return false;
 #endif
-        std::cout << "Received data: " << pBuf << std::endl;
-        memset(pBuf, 0, BUF_SIZE);
-#ifdef _WIN32
-        SetEvent(hDataRead);
-#else
-        sem_post(hDataRead);
-#endif
+        if (!std::memchr(message.data(), '\0', message.size())) return false;
+        std::cout << "Received data: " << message.data() << std::endl;
+        return true;
     }
 
 private:
+    static constexpr int timeout_seconds = 60;
+#ifdef _WIN32
+    static bool wait_for_peer(HANDLE event) {
+        return WaitForSingleObject(event, timeout_seconds * 1000) == WAIT_OBJECT_0;
+    }
+#else
+    static bool wait_for_peer(sem_t* event) {
+        timespec deadline{};
+        if (clock_gettime(CLOCK_REALTIME, &deadline) != 0) return false;
+        deadline.tv_sec += timeout_seconds;
+        while (sem_timedwait(event, &deadline) != 0) {
+            if (errno != EINTR) return false;
+        }
+        return true;
+    }
+#endif
     bool isWriter = false;
 #ifdef _WIN32
     HANDLE hMapFile = nullptr, hDataWritten = nullptr, hDataRead = nullptr;
@@ -127,10 +147,11 @@ int main() {
     const bool isFirstProcess = shmManager.writer();
     if (isFirstProcess) {
         std::cout << "Waiting for a second process..." << std::endl;
-        shmManager.Write("Hello from shared memory!");
     }
-    else {
-        shmManager.Read();
+    const bool success = isFirstProcess ? shmManager.Write("Hello from shared memory!") : shmManager.Read();
+    if (!success) {
+        std::cerr << "Shared memory exchange failed or timed out.\n";
+        return 1;
     }
 
     std::cout << (isFirstProcess ? "First process: exit" : "Second process: exit") << std::endl;

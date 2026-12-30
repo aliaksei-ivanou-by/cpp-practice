@@ -1,4 +1,5 @@
 #include <thread>
+#include <string_view>
 #include <memory>
 #include <stdexcept>
 #include <string>
@@ -36,7 +37,27 @@ size_t parallel_image_downloader(int num_images) {
 }
 
 // Set once before launching any workers.
-std::string base_url = "http://699340.youcanlearnit.net";
+std::string base_url;
+
+bool valid_base(const std::string& base, bool small_run) {
+    std::string_view url(base);
+    if (url.find_first_of("?#\\ \r\n\t") != url.npos) return false;
+    if (!url.starts_with("https://")) {
+        // Only the small loopback benchmark may use plaintext HTTP.
+        constexpr std::string_view prefix = "http://127.0.0.1:";
+        if (!small_run || !url.starts_with(prefix)) return false;
+        auto port = url.substr(prefix.size());
+        port = port.substr(0, port.find('/'));
+        if (port.empty() || port.find_first_not_of("0123456789") != port.npos) return false;
+    }
+    std::unique_ptr<CURLU, decltype(&curl_url_cleanup)> parsed(curl_url(), curl_url_cleanup);
+    return parsed && curl_url_set(parsed.get(), CURLUPART_URL, base.c_str(),
+                                  CURLU_DISALLOW_USER) == CURLUE_OK;
+}
+
+void check_curl(CURLcode result) {
+    if (result != CURLE_OK) throw std::runtime_error(curl_easy_strerror(result));
+}
 
 size_t download_image(int image_num) {
     char suffix[32];
@@ -45,17 +66,21 @@ size_t download_image(int image_num) {
     std::unique_ptr<CURL, decltype(&curl_easy_cleanup)> curl(curl_easy_init(), curl_easy_cleanup);
     if (!curl) throw std::runtime_error("curl_easy_init failed");
 
-    curl_easy_setopt(curl.get(), CURLOPT_URL, url.c_str());
-    curl_easy_setopt(curl.get(), CURLOPT_WRITEFUNCTION, write_callback);
-    curl_easy_setopt(curl.get(), CURLOPT_FAILONERROR, 1L);
-    curl_easy_setopt(curl.get(), CURLOPT_TIMEOUT, 10L);
-    curl_easy_setopt(curl.get(), CURLOPT_NOSIGNAL, 1L);
-    auto result = curl_easy_perform(curl.get());
-    if (result != CURLE_OK) throw std::runtime_error(curl_easy_strerror(result));
+    const bool local = base_url.starts_with("http://");
+    check_curl(curl_easy_setopt(curl.get(), CURLOPT_URL, url.c_str()));
+    check_curl(curl_easy_setopt(curl.get(), CURLOPT_PROTOCOLS_STR, local ? "http" : "https"));
+    if (local) check_curl(curl_easy_setopt(curl.get(), CURLOPT_NOPROXY, "*"));
+    check_curl(curl_easy_setopt(curl.get(), CURLOPT_WRITEFUNCTION, write_callback));
+    check_curl(curl_easy_setopt(curl.get(), CURLOPT_FAILONERROR, 1L));
+    check_curl(curl_easy_setopt(curl.get(), CURLOPT_TIMEOUT, 10L));
+    check_curl(curl_easy_setopt(curl.get(), CURLOPT_NOSIGNAL, 1L));
+    check_curl(curl_easy_perform(curl.get()));
 
+    long status = 0;
+    check_curl(curl_easy_getinfo(curl.get(), CURLINFO_RESPONSE_CODE, &status));
+    if (status != 200) throw std::runtime_error("Expected HTTP 200");
     curl_off_t bytes = 0;
-    result = curl_easy_getinfo(curl.get(), CURLINFO_SIZE_DOWNLOAD_T, &bytes);
-    if (result != CURLE_OK) throw std::runtime_error(curl_easy_strerror(result));
+    check_curl(curl_easy_getinfo(curl.get(), CURLINFO_SIZE_DOWNLOAD_T, &bytes));
     return static_cast<size_t>(bytes);
 }
 
@@ -102,10 +127,18 @@ int benchmark(bool small_run) {
 }
 
 int main(int argc, char** argv) {
-    const bool small_run = argc == 3 && std::string(argv[1]) == "--small";
-    if (argc != 1 && !small_run) return 2;
-    if (small_run) base_url = argv[2];
+    if (argc != 3 || (std::string_view(argv[1]) != "--small" && std::string_view(argv[1]) != "--full")) {
+        std::fprintf(stderr, "Usage: download_images --small|--full https://host/path\n");
+        return 2;
+    }
+    const bool small_run = std::string_view(argv[1]) == "--small";
+    base_url = argv[2];
     if (curl_global_init(CURL_GLOBAL_DEFAULT) != CURLE_OK) return 1;
+    if (!valid_base(base_url, small_run)) {
+        std::fprintf(stderr, "Invalid base URL. Use HTTPS without credentials, query or fragment.\n");
+        curl_global_cleanup();
+        return 2;
+    }
     int status = 1;
     try {
         status = benchmark(small_run);

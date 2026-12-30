@@ -1,5 +1,9 @@
 name: Build and test
-on: [push, pull_request, workflow_dispatch]
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
 permissions:
   contents: read
 
@@ -7,6 +11,12 @@ jobs:
   linux:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {config: Release, compiler: g++, sanitizers: 'OFF'}
+          - {config: Debug, compiler: clang++, sanitizers: 'ON'}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -14,7 +24,7 @@ jobs:
       - run: |
           sudo apt-get update
           sudo apt-get install -y libboost-dev libcurl4-openssl-dev
-      - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCURL_LIBRARY=/usr/lib/x86_64-linux-gnu/libcurl.so
+      - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=${{ matrix.config }} -DCMAKE_CXX_COMPILER=${{ matrix.compiler }} -DENABLE_SANITIZERS=${{ matrix.sanitizers }} -DCURL_LIBRARY=/usr/lib/x86_64-linux-gnu/libcurl.so
       - run: cmake --build build --parallel 2
       - run: ctest --test-dir build --output-on-failure --no-tests=error --parallel 2
 
@@ -35,5 +45,7 @@ jobs:
           path: ${{ runner.temp }}/vcpkg-cache
           key: vcpkg-windows-2022-x64-${{ hashFiles('vcpkg.json') }}
       - run: cmake -S . -B build -A x64 "-DCMAKE_TOOLCHAIN_FILE=$env:VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake" -DVCPKG_TARGET_TRIPLET=x64-windows
+      - run: cmake --build build --config Debug --parallel 2
+      - run: ctest --test-dir build -C Debug --output-on-failure --no-tests=error --parallel 2
       - run: cmake --build build --config Release --parallel 2
       - run: ctest --test-dir build -C Release --output-on-failure --no-tests=error --parallel 2
